@@ -8,6 +8,8 @@ import { FinalCTA } from './FinalCTA';
 import { ExclusiveProgram } from './ExclusiveProgram';
 import { FounderManifesto } from './FounderManifesto';
 import { ScrollingBanner } from './ScrollingBanner';
+import { ReviewsBanner } from './ReviewsBanner';
+import { googleReviews } from '../data/googleReviews';
 import { StickyApplyBar, scrollToApplicationForm } from './StickyApplyBar';
 import { menTestimonials, proofFaces, womenTestimonials, type Testimonial } from '../data/assets';
 import './FunnelShell.css';
@@ -127,7 +129,10 @@ export function FunnelShell({
           {headlineParts[1]}
         </h2>
         <p className="funnel-transformations-subhead">{transformations.subhead}</p>
-        <div className="testimonial-banners">{scrollingBanners}</div>
+        <div className="testimonial-banners">
+          <ReviewsBanner reviews={googleReviews} direction="right" />
+          {scrollingBanners}
+        </div>
         {afterBanner ? <div className="container">{afterBanner}</div> : null}
       </section>
       <ExclusiveProgram icpGender={icpGender} photos={heroPhotos} />

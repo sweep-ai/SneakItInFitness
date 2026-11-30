@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { CalendlyEmbed } from '../components/CalendlyEmbed';
 import { ScrollingBanner } from '../components/ScrollingBanner';
+import { ReviewsBanner } from '../components/ReviewsBanner';
+import { googleReviews } from '../data/googleReviews';
 import { bookingCopy } from '../data/copy';
 import { menTestimonials, womenTestimonials } from '../data/assets';
 import { trackLead } from '../lib/metaPixel';
@@ -54,6 +56,7 @@ export function BookingPage() {
         </div>
       </div>
       <section className="booking-banners" aria-label="Client transformations">
+        <ReviewsBanner reviews={googleReviews} direction="right" />
         <ScrollingBanner testimonials={menTestimonials} direction="left" />
         <ScrollingBanner testimonials={womenTestimonials} direction="right" />
       </section>

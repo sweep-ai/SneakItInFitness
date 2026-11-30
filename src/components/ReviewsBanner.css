@@ -1,0 +1,85 @@
+/* Reuses .scrolling-banner / .scrolling-banner-track (mask, loop, reduced motion). */
+.reviews-banner-track {
+  align-items: stretch;
+  animation-duration: 60s;
+}
+
+.reviews-banner-card {
+  flex-shrink: 0;
+  width: 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.85rem 0.9rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: #0a0a0a;
+}
+
+.reviews-banner-stars {
+  display: flex;
+  gap: 0.15rem;
+  color: #f5b301;
+}
+
+.reviews-banner-star {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+.reviews-banner-star--empty {
+  color: var(--color-border);
+}
+
+.reviews-banner-quote {
+  margin: 0;
+  flex: 1;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--color-fg);
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.reviews-banner-meta {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-top: 1px solid var(--color-border);
+  padding-top: 0.5rem;
+}
+
+.reviews-banner-name {
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-fg);
+}
+
+.reviews-banner-source {
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--color-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+@media (min-width: 768px) {
+  .reviews-banner-card {
+    width: 320px;
+    padding: 1rem 1.1rem;
+  }
+
+  .reviews-banner-quote {
+    font-size: 0.875rem;
+  }
+
+  .reviews-banner-name {
+    font-size: 1.05rem;
+  }
+}
