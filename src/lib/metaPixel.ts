@@ -88,16 +88,6 @@ function scheduleClickId(): string | undefined {
  * Meta dedupes that pair. Callers must not track the same step from two pages.
  */
 function trackEvent(eventName: string, userData?: PixelUserData, eventId?: string): void {
-  // SimpleCheck sends the page view and Lead events across the /schedule funnel.
-  // Only Schedule (and CompleteRegistration) are ours there.
-  if (
-    typeof window !== 'undefined' &&
-    (eventName === 'PageView' || eventName === 'Lead') &&
-    isSchedulePath(window.location.pathname)
-  ) {
-    return;
-  }
-
   const resolvedEventId = eventId ?? generateEventId();
   const eventSourceUrl = typeof window !== 'undefined' ? window.location.href : undefined;
 
@@ -255,7 +245,6 @@ export function sendServerConversion(
 
 /** Fires on every page/route view (browser + server). Waits briefly so CAPI can send IPv6. */
 export function trackPageView(): void {
-  if (typeof window !== 'undefined' && isSchedulePath(window.location.pathname)) return;
   void clientIpv6().then(() => trackEvent('PageView'));
 }
 
