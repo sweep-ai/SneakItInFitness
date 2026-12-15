@@ -5,10 +5,9 @@ import { ReviewsBanner } from '../components/ReviewsBanner';
 import { googleReviews } from '../data/googleReviews';
 import { bookingCopy } from '../data/copy';
 import { menTestimonials, womenTestimonials } from '../data/assets';
-import { trackCompleteRegistration } from '../lib/metaPixel';
+import { trackCompleteRegistrationPixel } from '../lib/metaPixel';
 import {
   consumePendingLeadEventId,
-  getStoredApplicantUserData,
   storedApplicantIsFinancialDq,
 } from '../lib/conversionTracking';
 import '../components/FunnelShell.css';
@@ -19,7 +18,8 @@ export function BookingPage() {
     // One CompleteRegistration for a qualified submit. Direct visit / refresh has no pending id.
     const leadEventId = consumePendingLeadEventId();
     if (leadEventId && !storedApplicantIsFinancialDq()) {
-      trackCompleteRegistration(getStoredApplicantUserData(), leadEventId);
+      // The form already sent the CAPI event with this id. Pixel only here.
+      trackCompleteRegistrationPixel(leadEventId);
     }
   }, []);
 

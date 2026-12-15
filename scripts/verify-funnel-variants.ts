@@ -84,6 +84,7 @@ const checks: Array<[string, boolean]> = [
       !isPublicEventSource(undefined),
   ],
   ['CAPI never sends test_event_code', !metaCapiSource.includes('payload.test_event_code')],
+  ['one server post per attempt (no beacon copy)', !read('../src/lib/metaPixel.ts').includes('sendBeacon')],
   [
     'CAPI sends full matching keys',
     [
@@ -102,13 +103,14 @@ const checks: Array<[string, boolean]> = [
     'opt-in: CompleteRegistration only for qualified applicants, one event id',
     applicationFormSource.includes('if (!isDisqualifiedLead(formData)) {') &&
       applicationFormSource.includes("sendServerConversion('CompleteRegistration', leadEventId, leadUser)") &&
-      bookingPageSource.includes('trackCompleteRegistration(getStoredApplicantUserData(), leadEventId)'),
+      bookingPageSource.includes('trackCompleteRegistrationPixel(leadEventId)'),
   ],
   [
     'confirmation: Schedule once per booking, one event id',
     calendlySource.includes("beginBookingConversion('Schedule')") &&
       calendlySource.includes('if (bookedRef.current) return;') &&
-      postBookingSource.includes('trackSchedule(getStoredApplicantUserData(), pending.eventId)'),
+      postBookingSource.includes('trackSchedulePixel(pending.eventId)') &&
+      calendlySource.includes('sendServerConversion(pending.eventName, pending.eventId, userData)'),
   ],
   [
     '/schedule redirects to the main funnel',
