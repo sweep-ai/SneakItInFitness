@@ -12,7 +12,7 @@ import {
 } from '../data/applicationForm';
 import { socialLinks } from '../data/social';
 import { submitApplication } from '../lib/submitApplication';
-import { trackLead } from '../lib/metaPixel';
+import { sendServerConversion, trackCompleteRegistration } from '../lib/metaPixel';
 import { beginLeadTracking } from '../lib/conversionTracking';
 import { useFunnelPaths } from '../lib/funnelPaths';
 import { warmCalendlyAssets } from '../lib/calendly';
@@ -197,7 +197,7 @@ export function ApplicationForm() {
       try {
         sessionStorage.setItem(APPLICATION_FORM_STORAGE_KEY, JSON.stringify(formData));
       } catch {
-        /* Prefill needs this. Lead still fires below when storage is blocked. */
+        /* Prefill needs this. CompleteRegistration still fires below when storage is blocked. */
       }
 
       const [firstName, ...restName] = formData.name.trim().split(/\s+/);
@@ -207,10 +207,18 @@ export function ApplicationForm() {
         firstName,
         lastName: restName.join(' ') || undefined,
       };
-      // Disqualified leads never fire Lead. Qualified leads fire it on /booking.
-      if (!isDisqualifiedLead(formData) && !beginLeadTracking()) {
-        // Booking page cannot see the id. Fire the one Lead here.
-        trackLead(leadUser);
+      // Opt-in = CompleteRegistration, qualified applicants only. Disqualified
+      // applicants never fire it, so Meta optimizes on qualified leads.
+      if (!isDisqualifiedLead(formData)) {
+        const leadEventId = beginLeadTracking();
+        if (leadEventId) {
+          // CAPI now so the opt-in survives a closed tab. The pixel fires on /booking
+          // with this same event id, so Meta keeps one CompleteRegistration.
+          sendServerConversion('CompleteRegistration', leadEventId, leadUser);
+        } else {
+          // Booking page cannot see the id. Fire the one CompleteRegistration here.
+          trackCompleteRegistration(leadUser);
+        }
       }
 
       if (isDisqualifiedLead(formData)) {

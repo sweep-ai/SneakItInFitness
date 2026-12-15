@@ -5,7 +5,7 @@ interface FbqEventOptions {
 }
 
 interface Fbq {
-  (command: 'init', pixelId: string): void;
+  (command: 'init', pixelId: string, advancedMatching?: Record<string, string>): void;
   (
     command: 'track',
     event: string,
@@ -30,6 +30,8 @@ interface Fbq {
 interface Window {
   fbq?: Fbq;
   _fbq?: Fbq;
+  /** Set in index.html. True only on the production deployment. */
+  __sneakitMetaTracking?: boolean;
 }
 
 declare module '*.png' {

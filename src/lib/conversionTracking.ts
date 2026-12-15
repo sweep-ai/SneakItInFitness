@@ -83,15 +83,15 @@ export function storedApplicantIsFinancialDq(): boolean {
 }
 
 /**
- * Stores the one Lead id for the booking page.
- * Returns false when storage did not keep it. Caller must fire Lead itself.
+ * Stores the one CompleteRegistration id for the booking page and returns it.
+ * Returns null when storage did not keep it. Caller must fire the event itself.
  */
-export function beginLeadTracking(): boolean {
+export function beginLeadTracking(): string | null {
   const eventId = generateEventId();
-  return safeSet(LEAD_EVENT_ID_KEY, eventId);
+  return safeSet(LEAD_EVENT_ID_KEY, eventId) ? eventId : null;
 }
 
-/** Returns and clears the pending Lead event id (fired on the /booking landing). */
+/** Returns and clears the pending CompleteRegistration id (fired on the /booking landing). */
 export function consumePendingLeadEventId(): string | null {
   const eventId = safeGet(LEAD_EVENT_ID_KEY);
   if (eventId) safeRemove(LEAD_EVENT_ID_KEY);
@@ -116,7 +116,7 @@ export function consumePendingBookingConversion(): PendingBookingConversion | nu
   try {
     const parsed = JSON.parse(raw) as PendingBookingConversion;
     if (
-      (parsed.eventName === 'Schedule' || parsed.eventName === 'CompleteRegistration') &&
+      parsed.eventName === 'Schedule' &&
       typeof parsed.eventId === 'string' &&
       parsed.eventId
     ) {

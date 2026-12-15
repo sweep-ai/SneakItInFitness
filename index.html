@@ -36,7 +36,18 @@
     />
     <title>Sneak-it-in System | Ari Sokol</title>
     <script>
+      // Meta tracking runs only on the production deployment. The build replaces
+      // __META_TRACKING_ENABLED__ with true only when VERCEL_ENV is production, so
+      // local dev, `vite preview` and Vercel preview deployments send nothing.
+      // The hostname check is a second guard for a production build served locally.
+      window.__sneakitMetaTracking =
+        __META_TRACKING_ENABLED__ &&
+        !/^(localhost|127\.|0\.0\.0\.0|\[?::1\]?$|192\.168\.|10\.)/.test(location.hostname) &&
+        !/\.(local|localhost|test)$/.test(location.hostname);
+    </script>
+    <script>
       (function () {
+        if (!window.__sneakitMetaTracking) return;
         try {
           if (sessionStorage.getItem('sneakit-ipv6')) return;
         } catch (e) {
@@ -63,43 +74,41 @@
     </script>
     <!-- Meta Pixel Code -->
     <script>
-      !(function (f, b, e, v, n, t, s) {
-        if (f.fbq) return;
-        n = f.fbq = function () {
-          n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments);
-        };
-        if (!f._fbq) f._fbq = n;
-        n.push = n;
-        n.loaded = !0;
-        n.version = '2.0';
-        n.queue = [];
-        t = b.createElement(e);
-        t.async = !0;
-        t.src = v;
-        s = b.getElementsByTagName(e)[0];
-        s.parentNode.insertBefore(t, s);
-      })(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
-      var onSchedule = location.pathname === '/schedule' || location.pathname.indexOf('/schedule/') === 0;
-      if (onSchedule) {
-        // Old pixel is off on /schedule. Events go to the new pixel only.
-        // fbq('init', '1880087192677392');
+      if (window.__sneakitMetaTracking) {
+        !(function (f, b, e, v, n, t, s) {
+          if (f.fbq) return;
+          n = f.fbq = function () {
+            n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments);
+          };
+          if (!f._fbq) f._fbq = n;
+          n.push = n;
+          n.loaded = !0;
+          n.version = '2.0';
+          n.queue = [];
+          t = b.createElement(e);
+          t.async = !0;
+          t.src = v;
+          s = b.getElementsByTagName(e)[0];
+          s.parentNode.insertBefore(t, s);
+        })(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+        // Stable first-party visitor id. Sent as external_id by the pixel (hashed by
+        // fbevents) and by the Conversions API (hashed server-side), so Meta can tie
+        // this visitor's PageView, CompleteRegistration and Schedule together.
+        var sneakitVisitorId = '';
         try {
-          var fbclid = new URLSearchParams(location.search).get('fbclid');
-          var fbcMatch = document.cookie.match(/(?:^|; )_fbc=([^;]*)/);
-          var existingFbc = fbcMatch ? decodeURIComponent(fbcMatch[1]) : '';
-          if (fbclid && (!existingFbc || existingFbc.slice(-fbclid.length - 1) !== '.' + fbclid)) {
-            var fbc = 'fb.1.' + Date.now() + '.' + fbclid;
-            document.cookie = '_fbc=' + encodeURIComponent(fbc) + '; path=/; max-age=7776000; SameSite=Lax';
-            sessionStorage.setItem('sneakit-fbc', fbc);
-          } else if (existingFbc) {
-            sessionStorage.setItem('sneakit-fbc', existingFbc);
+          sneakitVisitorId = localStorage.getItem('sneakit-vid') || '';
+          if (!sneakitVisitorId) {
+            sneakitVisitorId =
+              typeof crypto !== 'undefined' && crypto.randomUUID
+                ? crypto.randomUUID()
+                : Date.now() + '-' + Math.random().toString(16).slice(2);
+            localStorage.setItem('sneakit-vid', sneakitVisitorId);
           }
         } catch (e) {}
-        fbq('init', '3091081311239345');
-      } else {
-        fbq('init', '1880087192677392');
+        fbq('init', '2246317486268690', sneakitVisitorId ? { external_id: sneakitVisitorId } : {});
+        // PageView is fired from the app with a shared event_id (pixel + CAPI dedupe).
+        // Do not add a PageView track call here: it would double count.
       }
-      // PageView is fired from the app with a shared event_id.
     </script>
     <!-- End Meta Pixel Code -->
     <!-- Microsoft Clarity -->
@@ -120,19 +129,6 @@
     <!-- End Microsoft Clarity -->
   </head>
   <body>
-    <noscript>
-      <!--
-        No static PageView. This image cannot tell /schedule from the main funnel,
-        so it would send the old pixel on schedule pages.
-        <img
-          height="1"
-          width="1"
-          style="display: none"
-          alt=""
-          src="https://www.facebook.com/tr?id=1880087192677392&amp;ev=PageView&amp;noscript=1"
-        />
-      -->
-    </noscript>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

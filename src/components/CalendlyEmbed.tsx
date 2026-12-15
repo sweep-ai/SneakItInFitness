@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { trackCompleteRegistration, trackSchedule, sendServerConversion } from '../lib/metaPixel';
+import { trackSchedule, sendServerConversion } from '../lib/metaPixel';
 import { beginBookingConversion, getStoredApplicantUserData } from '../lib/conversionTracking';
-import { bookingConversionEvent, useFunnelPaths } from '../lib/funnelPaths';
+import { useFunnelPaths } from '../lib/funnelPaths';
 import {
   CALENDLY_EMBED_SCRIPT_ID,
   CALENDLY_EMBED_SCRIPT_SRC,
@@ -114,14 +114,14 @@ export function CalendlyEmbed() {
         // Calendly can emit this twice. The first one owns the conversion.
         if (bookedRef.current) return;
         bookedRef.current = true;
-        const conversion = bookingConversionEvent(paths.variant);
         const userData = getStoredApplicantUserData();
-        const pending = beginBookingConversion(conversion);
+        const pending = beginBookingConversion('Schedule');
         if (!pending) {
-          if (conversion === 'Schedule') trackSchedule(userData);
-          else trackCompleteRegistration(userData);
+          // Storage is blocked, so the confirmation page cannot fire it. Fire here.
+          trackSchedule(userData);
         } else {
-          // Pixel fires once on the next page with this same event id.
+          // CAPI now so the booking survives a lost navigation. The pixel fires on the
+          // confirmation page with this same event id, so Meta keeps one Schedule.
           sendServerConversion(pending.eventName, pending.eventId, userData);
         }
         navigate(paths.postBooking, { replace: true });
@@ -154,7 +154,7 @@ export function CalendlyEmbed() {
         containerRef.current.innerHTML = '';
       }
     };
-  }, [navigate, paths.postBooking, paths.variant]);
+  }, [navigate, paths.postBooking]);
 
   const prefill = getCalendlyPrefillFromStorage();
   const embedUrl = getCalendlyEmbedUrl(prefill);
