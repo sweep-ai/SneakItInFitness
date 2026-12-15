@@ -54,13 +54,28 @@ function simpleCheckWebhookApi(): Plugin {
   };
 }
 
+/**
+ * Meta pixel + CAPI run only on the production deployment. Vercel sets
+ * VERCEL_ENV=production for production builds; local dev, `vite build` on a
+ * laptop and preview deployments get false, so they never send events.
+ */
+function metaTrackingFlag(): Plugin {
+  const enabled = process.env.VERCEL_ENV === 'production';
+  return {
+    name: 'meta-tracking-flag',
+    transformIndexHtml(html) {
+      if (!html.includes('__META_TRACKING_ENABLED__')) {
+        throw new Error('index.html is missing the __META_TRACKING_ENABLED__ placeholder');
+      }
+      return html.replaceAll('__META_TRACKING_ENABLED__', enabled ? 'true' : 'false');
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   // Expose env vars used by the dev-server middleware (loadEnv doesn't set process.env).
   process.env.META_CAPI_ACCESS_TOKEN = env.META_CAPI_ACCESS_TOKEN;
-  if (env.META_CAPI_TRAINING_ACCESS_TOKEN) {
-    process.env.META_CAPI_TRAINING_ACCESS_TOKEN = env.META_CAPI_TRAINING_ACCESS_TOKEN;
-  }
   process.env.ZAPIER_WEBHOOK = env.ZAPIER_WEBHOOK;
   process.env.GOOGLE_SHEET_WEBHOOK = env.GOOGLE_SHEET_WEBHOOK;
   process.env.GHL_INTEGRATION_TOKEN = env.GHL_INTEGRATION_TOKEN;
@@ -75,12 +90,9 @@ export default defineConfig(({ mode }) => {
   ]) {
     if (env[key]) process.env[key] = env[key];
   }
-  if (env.META_CAPI_TEST_EVENT_CODE) {
-    process.env.META_CAPI_TEST_EVENT_CODE = env.META_CAPI_TEST_EVENT_CODE;
-  }
 
   return {
-    plugins: [react(), submitApplicationApi(), trackEventApi(), simpleCheckWebhookApi()],
+    plugins: [metaTrackingFlag(), react(), submitApplicationApi(), trackEventApi(), simpleCheckWebhookApi()],
     server: {
       headers: {
         'Cache-Control': 'no-store',

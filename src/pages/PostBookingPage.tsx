@@ -6,7 +6,7 @@ import { ConfirmAppointment } from '../components/ConfirmAppointment';
 import { RealClientStories } from '../components/RealClientStories';
 import { postBookingCopy } from '../data/copy';
 import { allClientStories } from '../data/assets';
-import { trackCompleteRegistration, trackSchedule } from '../lib/metaPixel';
+import { trackSchedule } from '../lib/metaPixel';
 import { consumePendingBookingConversion, getStoredApplicantUserData } from '../lib/conversionTracking';
 import './PostBookingPage.css';
 
@@ -31,17 +31,12 @@ export function PostBookingPage() {
   const { steps } = postBookingCopy;
 
   useEffect(() => {
-    // One Schedule or CompleteRegistration after Calendly. Direct visit / refresh
-    // has no pending id. trackSchedule / trackCompleteRegistration send browser
-    // pixel and CAPI with this same event id.
+    // Confirmation page: one Schedule per Calendly booking. A direct visit or a
+    // refresh has no pending id and sends nothing. Browser pixel and CAPI share
+    // the event id created when Calendly confirmed, so Meta keeps one Schedule.
     const pending = consumePendingBookingConversion();
     if (!pending) return;
-    const userData = getStoredApplicantUserData();
-    if (pending.eventName === 'Schedule') {
-      trackSchedule(userData, pending.eventId);
-    } else {
-      trackCompleteRegistration(userData, pending.eventId);
-    }
+    trackSchedule(getStoredApplicantUserData(), pending.eventId);
   }, []);
 
   return (

@@ -6,7 +6,7 @@ import { facebookClickIdFromUrl } from '../../src/lib/facebookClickId.js';
 const GRAPH_API_VERSION = 'v21.0';
 
 /** Browser pixel and this endpoint must use the same names so event_id can dedupe. */
-export const CAPI_EVENT_NAMES = ['PageView', 'Lead', 'Schedule', 'CompleteRegistration'] as const;
+export const CAPI_EVENT_NAMES = ['PageView', 'CompleteRegistration', 'Schedule'] as const;
 
 const ALLOWED_CAPI_EVENTS = new Set<string>(CAPI_EVENT_NAMES);
 
@@ -14,17 +14,26 @@ const ALLOWED_CAPI_EVENTS = new Set<string>(CAPI_EVENT_NAMES);
  * Meta dataset (Pixel) ID. Must match the `fbq('init', ...)` id in index.html
  * so browser and server events are attributed to the same dataset.
  */
-export const META_DATASET_ID = '1880087192677392';
+export const META_DATASET_ID = '2246317486268690';
 
-/** Training dataset. Same event_id, only for /schedule page URLs. */
-export const META_DATASET_ID_TRAINING = '3091081311239345';
+/**
+ * Events reach Meta only from the production deployment. Local dev (vite),
+ * `vercel dev` and preview deployments answer 200 and send nothing, so test
+ * traffic never lands in the dataset the ads optimize on.
+ */
+export function capiSendingEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.VERCEL_ENV === 'production';
+}
 
-/** True for /schedule and /schedule/* event_source_url values. */
-export function isScheduleEventSource(eventSourceUrl: string | undefined): boolean {
+/** Rejects events whose page URL is not a public host (localhost, LAN, .local). */
+export function isPublicEventSource(eventSourceUrl: string | undefined): boolean {
   if (!eventSourceUrl) return false;
   try {
-    const path = new URL(eventSourceUrl).pathname;
-    return path === '/schedule' || path.startsWith('/schedule/');
+    const { protocol, hostname } = new URL(eventSourceUrl);
+    if (protocol !== 'https:') return false;
+    if (/^(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|\[?::1\]?$)/.test(hostname)) return false;
+    if (/\.(local|localhost|test)$/.test(hostname)) return false;
+    return true;
   } catch {
     return false;
   }
@@ -57,6 +66,8 @@ export interface CapiUserData {
   fbp?: string;
   /** Meta click id cookie (_fbc). */
   fbc?: string;
+  /** First-party visitor id. Same value the pixel sends as external_id. */
+  externalId?: string;
 }
 
 export interface CapiEventInput {
@@ -87,6 +98,8 @@ function buildUserData(ud: CapiUserData): Record<string, unknown> {
   if (ud.clientUserAgent) userData.client_user_agent = ud.clientUserAgent;
   if (ud.fbp) userData.fbp = ud.fbp;
   if (ud.fbc) userData.fbc = ud.fbc;
+  const externalId = hashNormalized(ud.externalId);
+  if (externalId) userData.external_id = [externalId];
 
   return userData;
 }
@@ -112,11 +125,8 @@ export async function sendConversionsApiEvent(
   if (input.eventSourceUrl) event.event_source_url = input.eventSourceUrl;
   if (input.customData) event.custom_data = input.customData;
 
+  // No test_event_code: every event sent is a real production event.
   const payload: Record<string, unknown> = { data: [event] };
-
-  // Optional: set META_CAPI_TEST_EVENT_CODE to route events to Test Events tab.
-  const testEventCode = process.env.META_CAPI_TEST_EVENT_CODE;
-  if (testEventCode) payload.test_event_code = testEventCode;
 
   const url = `https://graph.facebook.com/${GRAPH_API_VERSION}/${datasetId}/events?access_token=${encodeURIComponent(
     accessToken
@@ -283,6 +293,7 @@ interface TrackEventRequestBody {
     fbp?: string;
     fbc?: string;
     clientIpAddress?: string;
+    externalId?: string;
   };
   customData?: Record<string, unknown>;
 }
@@ -325,14 +336,20 @@ export async function handleTrackEventRequest(
     return;
   }
 
+  if (!capiSendingEnabled()) {
+    sendJson(res, 200, { success: true, skipped: 'not production' });
+    return;
+  }
+
+  if (!isPublicEventSource(body.eventSourceUrl)) {
+    sendJson(res, 200, { success: true, skipped: 'non-public event source' });
+    return;
+  }
+
   const context = getRequestUserContext(req);
   const bodyUser = body.userData ?? {};
-  const sendsTraining = isScheduleEventSource(body.eventSourceUrl);
-  // Schedule pixel customer parameters: client_ip_address (unhashed) and fbc (click id).
-  const clickId =
-    bodyUser.fbc ||
-    context.fbc ||
-    (sendsTraining ? facebookClickIdFromUrl(body.eventSourceUrl) : undefined);
+  // Click id: browser value, then the _fbc cookie, then fbclid on the page URL.
+  const clickId = bodyUser.fbc || context.fbc || facebookClickIdFromUrl(body.eventSourceUrl);
 
   const userData: CapiUserData = {
     email: bodyUser.email,
@@ -343,39 +360,18 @@ export async function handleTrackEventRequest(
     clientUserAgent: context.clientUserAgent,
     fbp: bodyUser.fbp ?? context.fbp,
     fbc: clickId,
+    externalId: bodyUser.externalId,
   };
-
-  const eventInput = {
-    eventName: body.eventName,
-    eventId: body.eventId,
-    eventSourceUrl: body.eventSourceUrl,
-    userData,
-    customData: body.customData,
-  };
-  const trainingToken =
-    process.env.META_CAPI_TRAINING_ACCESS_TOKEN?.trim() || process.env.META_CAPI_ACCESS_TOKEN;
-
-  if (sendsTraining) {
-    // Old pixel is off on /schedule.
-    // await sendConversionsApiEvent({ ...eventInput, datasetId: META_DATASET_ID });
-    try {
-      await sendConversionsApiEvent({
-        ...eventInput,
-        datasetId: META_DATASET_ID_TRAINING,
-        accessToken: trainingToken,
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'training pixel failed';
-      console.error('[track-event] training pixel', message);
-      sendJson(res, 502, { success: false, error: message });
-      return;
-    }
-    sendJson(res, 200, { success: true });
-    return;
-  }
 
   try {
-    await sendConversionsApiEvent({ ...eventInput, datasetId: META_DATASET_ID });
+    await sendConversionsApiEvent({
+      eventName: body.eventName,
+      eventId: body.eventId,
+      eventSourceUrl: body.eventSourceUrl,
+      userData,
+      customData: body.customData,
+      datasetId: META_DATASET_ID,
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Conversions API request failed';
     console.error('[track-event]', message);

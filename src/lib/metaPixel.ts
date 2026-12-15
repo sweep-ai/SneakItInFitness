@@ -1,14 +1,11 @@
 import { clientIpv6, readClientIpv6 } from './clientIpv6';
 import { facebookClickIdFromFbclid, fbcMatchesFbclid } from './facebookClickId';
-import { isSchedulePath } from './funnelPaths';
 
-/** Live campaign pixel. Must match the first `fbq('init')` in index.html. */
-export const META_PIXEL_ID = '1880087192677392';
-
-/** New pixel. The only browser pixel on /schedule routes. */
-export const META_PIXEL_ID_TRAINING = '3091081311239345';
+/** The only Meta pixel on the site. Must match `fbq('init')` in index.html and META_DATASET_ID. */
+export const META_PIXEL_ID = '2246317486268690';
 
 const TRACK_EVENT_ENDPOINT = '/api/track-event';
+const VISITOR_ID_KEY = 'sneakit-vid';
 
 /** Contact fields used for Conversions API advanced matching (hashed server-side). */
 export interface PixelUserData {
@@ -16,6 +13,15 @@ export interface PixelUserData {
   phone?: string;
   firstName?: string;
   lastName?: string;
+}
+
+/**
+ * True only on the production deployment. index.html sets the flag from the
+ * build (VERCEL_ENV=production) plus a hostname check, so local dev and preview
+ * deployments never send browser or server events to Meta.
+ */
+export function metaTrackingEnabled(): boolean {
+  return typeof window !== 'undefined' && window.__sneakitMetaTracking === true;
 }
 
 function fbqAvailable(): boolean {
@@ -34,6 +40,15 @@ function getCookie(name: string): string | undefined {
   if (typeof document === 'undefined') return undefined;
   const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
   return match ? decodeURIComponent(match[1]) : undefined;
+}
+
+/** Same id the pixel was initialized with as external_id (set in index.html). */
+function visitorId(): string | undefined {
+  try {
+    return localStorage.getItem(VISITOR_ID_KEY) || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 const FBC_STORAGE_KEY = 'sneakit-fbc';
@@ -57,11 +72,11 @@ function storeClickId(fbc: string): void {
 }
 
 /**
- * Schedule pixel click id. Prefers the _fbc cookie, then the fbclid URL parameter.
- * Meta parameter name is `fbc`. Do not hash.
+ * Meta click id (`fbc`). Prefers the _fbc cookie, then the fbclid URL parameter,
+ * so the first PageView carries the click id even before fbevents.js sets the cookie.
  */
-function scheduleClickId(): string | undefined {
-  if (typeof window === 'undefined' || !isSchedulePath(window.location.pathname)) return undefined;
+function clickId(): string | undefined {
+  if (typeof window === 'undefined') return undefined;
 
   const fbclid = new URLSearchParams(window.location.search).get('fbclid')?.trim();
   const cookieFbc = getCookie('_fbc');
@@ -84,47 +99,44 @@ function scheduleClickId(): string | undefined {
 }
 
 /**
- * Fires one conversion once: browser pixel and Conversions API, same event id.
+ * Meta standard events this site sends. Pixel `eventID` matches CAPI `event_id`.
+ * CompleteRegistration = qualified application submitted (opt-in).
+ * Schedule = Calendly call booked (confirmation page).
+ */
+export const META_STANDARD_EVENTS = ['PageView', 'CompleteRegistration', 'Schedule'] as const;
+
+export type MetaStandardEvent = (typeof META_STANDARD_EVENTS)[number];
+
+/**
+ * Fires one event once: browser pixel and Conversions API, same event id.
  * Meta dedupes that pair. Callers must not track the same step from two pages.
  */
-function trackEvent(eventName: string, userData?: PixelUserData, eventId?: string): void {
+function trackEvent(eventName: MetaStandardEvent, userData?: PixelUserData, eventId?: string): void {
+  if (!metaTrackingEnabled()) return;
+
   const resolvedEventId = eventId ?? generateEventId();
-  const eventSourceUrl = typeof window !== 'undefined' ? window.location.href : undefined;
+  const eventSourceUrl = window.location.href;
 
   if (fbqAvailable()) {
-    const onSchedule = isSchedulePath(window.location.pathname);
-    if (onSchedule) {
-      // Old pixel is off on /schedule.
-      // window.fbq?.('trackSingle', META_PIXEL_ID, eventName, {}, { eventID: resolvedEventId });
-      window.fbq?.('init', META_PIXEL_ID_TRAINING);
-      window.fbq?.(
-        'trackSingle',
-        META_PIXEL_ID_TRAINING,
-        eventName,
-        {},
-        { eventID: resolvedEventId }
-      );
-    } else {
-      window.fbq?.('trackSingle', META_PIXEL_ID, eventName, {}, { eventID: resolvedEventId });
-    }
+    window.fbq?.('trackSingle', META_PIXEL_ID, eventName, {}, { eventID: resolvedEventId });
   }
 
   sendServerEvent(eventName, resolvedEventId, eventSourceUrl, userData);
 }
 
-/** Meta standard events this site sends. Pixel `eventID` matches CAPI `event_id`. */
-export const META_STANDARD_EVENTS = ['PageView', 'Lead', 'Schedule', 'CompleteRegistration'] as const;
-
-export type MetaStandardEvent = (typeof META_STANDARD_EVENTS)[number];
-
-const CONVERSION_EVENTS = new Set<string>(['Lead', 'Schedule', 'CompleteRegistration']);
+const CONVERSION_EVENTS = new Set<string>(['Schedule', 'CompleteRegistration']);
 const CAPI_OUTBOX_KEY = 'sneakit-capi-outbox';
 
 interface ServerEventPayload {
   eventName: string;
   eventId: string;
   eventSourceUrl?: string;
-  userData?: PixelUserData & { fbp?: string; fbc?: string; clientIpAddress?: string };
+  userData?: PixelUserData & {
+    fbp?: string;
+    fbc?: string;
+    clientIpAddress?: string;
+    externalId?: string;
+  };
 }
 
 function readOutbox(): ServerEventPayload[] {
@@ -200,7 +212,7 @@ function postServerEvent(payload: ServerEventPayload, beacon: boolean): void {
 }
 
 function sendServerEvent(
-  eventName: string,
+  eventName: MetaStandardEvent,
   eventId: string,
   eventSourceUrl: string | undefined,
   userData?: PixelUserData
@@ -214,13 +226,14 @@ function sendServerEvent(
     userData: {
       ...userData,
       fbp: getCookie('_fbp'),
-      fbc: scheduleClickId() ?? getCookie('_fbc'),
+      fbc: clickId(),
       clientIpAddress: readClientIpv6(),
+      externalId: visitorId(),
     },
   };
 
-  // Same event id on every attempt. Meta counts one event when the pixel
-  // eventID matches this CAPI event_id, even if the post is delivered twice.
+  // Same event_name + event_id on every attempt (beacon, fetch, retries).
+  // Meta keeps one event per pair, and the pixel eventID matches it too.
   rememberServerEvent(payload);
   armServerRetry();
   postServerEvent(payload, true);
@@ -228,6 +241,7 @@ function sendServerEvent(
 
 /** Retries conversion events whose server post never returned success. */
 export function flushServerEvents(): void {
+  if (!metaTrackingEnabled()) return;
   for (const payload of readOutbox()) {
     postServerEvent(payload, false);
   }
@@ -239,26 +253,22 @@ export function sendServerConversion(
   eventId: string,
   userData?: PixelUserData
 ): void {
-  const eventSourceUrl = typeof window !== 'undefined' ? window.location.href : undefined;
-  sendServerEvent(eventName, eventId, eventSourceUrl, userData);
+  if (!metaTrackingEnabled()) return;
+  sendServerEvent(eventName, eventId, window.location.href, userData);
 }
 
 /** Fires on every page/route view (browser + server). Waits briefly so CAPI can send IPv6. */
 export function trackPageView(): void {
+  if (!metaTrackingEnabled()) return;
   void clientIpv6().then(() => trackEvent('PageView'));
 }
 
-/** Fires when a visitor completes the application form. */
-export function trackLead(userData?: PixelUserData, eventId?: string): void {
-  trackEvent('Lead', userData, eventId);
-}
-
-/** Standard event when a Calendly appointment is booked on the /schedule funnel. */
-export function trackSchedule(userData?: PixelUserData, eventId?: string): void {
-  trackEvent('Schedule', userData, eventId);
-}
-
-/** Standard event when a Calendly appointment is booked on the original funnel. */
+/** Opt-in: a qualified visitor submitted the application form. */
 export function trackCompleteRegistration(userData?: PixelUserData, eventId?: string): void {
   trackEvent('CompleteRegistration', userData, eventId);
+}
+
+/** Confirmation: the visitor booked a call in Calendly. */
+export function trackSchedule(userData?: PixelUserData, eventId?: string): void {
+  trackEvent('Schedule', userData, eventId);
 }

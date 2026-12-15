@@ -5,7 +5,7 @@ import { ReviewsBanner } from '../components/ReviewsBanner';
 import { googleReviews } from '../data/googleReviews';
 import { bookingCopy } from '../data/copy';
 import { menTestimonials, womenTestimonials } from '../data/assets';
-import { trackLead } from '../lib/metaPixel';
+import { trackCompleteRegistration } from '../lib/metaPixel';
 import {
   consumePendingLeadEventId,
   getStoredApplicantUserData,
@@ -16,10 +16,10 @@ import './BookingPage.css';
 
 export function BookingPage() {
   useEffect(() => {
-    // One Lead for a qualified submit. Direct visit / refresh has no pending id.
+    // One CompleteRegistration for a qualified submit. Direct visit / refresh has no pending id.
     const leadEventId = consumePendingLeadEventId();
     if (leadEventId && !storedApplicantIsFinancialDq()) {
-      trackLead(getStoredApplicantUserData(), leadEventId);
+      trackCompleteRegistration(getStoredApplicantUserData(), leadEventId);
     }
   }, []);
 
