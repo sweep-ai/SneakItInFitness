@@ -176,15 +176,13 @@ function armServerRetry(): void {
   window.addEventListener('online', () => flushServerEvents());
 }
 
-function postServerEvent(payload: ServerEventPayload, beacon: boolean): void {
+/**
+ * One POST per attempt. `keepalive` lets it finish after the page navigates,
+ * so no separate beacon copy is needed. A failed post stays in the outbox and
+ * is retried later with the same event id.
+ */
+function postServerEvent(payload: ServerEventPayload): void {
   const body = JSON.stringify(payload);
-  if (beacon && CONVERSION_EVENTS.has(payload.eventName)) {
-    try {
-      navigator.sendBeacon?.(TRACK_EVENT_ENDPOINT, new Blob([body], { type: 'application/json' }));
-    } catch {
-      /* fetch below still sends the event */
-    }
-  }
 
   const post = () =>
     fetch(TRACK_EVENT_ENDPOINT, {
@@ -236,14 +234,14 @@ function sendServerEvent(
   // Meta keeps one event per pair, and the pixel eventID matches it too.
   rememberServerEvent(payload);
   armServerRetry();
-  postServerEvent(payload, true);
+  postServerEvent(payload);
 }
 
 /** Retries conversion events whose server post never returned success. */
 export function flushServerEvents(): void {
   if (!metaTrackingEnabled()) return;
   for (const payload of readOutbox()) {
-    postServerEvent(payload, false);
+    postServerEvent(payload);
   }
 }
 
@@ -261,6 +259,25 @@ export function sendServerConversion(
 export function trackPageView(): void {
   if (!metaTrackingEnabled()) return;
   void clientIpv6().then(() => trackEvent('PageView'));
+}
+
+/**
+ * Browser pixel only, for a step whose Conversions API event was already sent
+ * (with this event id) on the page before. Sending CAPI again would be a repeat.
+ */
+function trackBrowserOnly(eventName: MetaStandardEvent, eventId: string): void {
+  if (!metaTrackingEnabled() || !fbqAvailable()) return;
+  window.fbq?.('trackSingle', META_PIXEL_ID, eventName, {}, { eventID: eventId });
+}
+
+/** Pixel half of the opt-in. The form already sent CAPI with this id. */
+export function trackCompleteRegistrationPixel(eventId: string): void {
+  trackBrowserOnly('CompleteRegistration', eventId);
+}
+
+/** Pixel half of the booking. CalendlyEmbed already sent CAPI with this id. */
+export function trackSchedulePixel(eventId: string): void {
+  trackBrowserOnly('Schedule', eventId);
 }
 
 /** Opt-in: a qualified visitor submitted the application form. */

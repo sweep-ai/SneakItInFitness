@@ -6,8 +6,8 @@ import { ConfirmAppointment } from '../components/ConfirmAppointment';
 import { RealClientStories } from '../components/RealClientStories';
 import { postBookingCopy } from '../data/copy';
 import { allClientStories } from '../data/assets';
-import { trackSchedule } from '../lib/metaPixel';
-import { consumePendingBookingConversion, getStoredApplicantUserData } from '../lib/conversionTracking';
+import { trackSchedulePixel } from '../lib/metaPixel';
+import { consumePendingBookingConversion } from '../lib/conversionTracking';
 import './PostBookingPage.css';
 
 interface PostBookingStepProps {
@@ -32,11 +32,12 @@ export function PostBookingPage() {
 
   useEffect(() => {
     // Confirmation page: one Schedule per Calendly booking. A direct visit or a
-    // refresh has no pending id and sends nothing. Browser pixel and CAPI share
-    // the event id created when Calendly confirmed, so Meta keeps one Schedule.
+    // refresh has no pending id and sends nothing. The pixel uses the event id
+    // CalendlyEmbed sent to CAPI, so Meta keeps one Schedule.
     const pending = consumePendingBookingConversion();
     if (!pending) return;
-    trackSchedule(getStoredApplicantUserData(), pending.eventId);
+    // CalendlyEmbed already sent the CAPI event with this id. Pixel only here.
+    trackSchedulePixel(pending.eventId);
   }, []);
 
   return (
